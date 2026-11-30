@@ -9,7 +9,6 @@ on:
         type: string
   schedule:
     - cron: "17 * * * *"
-    - cron: "3 8 * * 1"
 
 permissions:
   contents: read
@@ -34,7 +33,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_VERSION: ${{ github.event.inputs.version || '' }}
-          REFRESH_INPUTS: ${{ github.event_name == 'workflow_dispatch' || github.event.schedule == '3 8 * * 1' }}
         run: |
           set -euo pipefail
 
@@ -45,15 +43,9 @@ jobs:
           {
             echo "latest=$latest"
             [ "$current" = "$latest" ] || echo "release_changed=true"
-            if [ "$current" != "$latest" ] || [ "$REFRESH_INPUTS" = true ]; then
-              echo "update_needed=true"
-            else
-              echo "update_needed=false"
-            fi
           } >> "$GITHUB_OUTPUT"
 
       - name: Install Nix
-        if: steps.check.outputs.update_needed == 'true'
         uses: DeterminateSystems/nix-installer-action@v22
         with:
           determinate: false
@@ -82,7 +74,6 @@ jobs:
 
       - name: Update inputs
         id: update
-        if: steps.check.outputs.update_needed == 'true'
         run: |
           set -euo pipefail
           nix flake update --accept-flake-config
