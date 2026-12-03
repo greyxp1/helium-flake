@@ -68,7 +68,7 @@ in {
         };
       });
       apply = lib.mapAttrs (name: extension:
-        if extension.id == null && (extension.path == null || extension.pin)
+        if extension.id == null && (extension.pin || (extension.install && extension.path == null))
         then throw "Helium extension ${name} needs an id for store installation or pinning, or a path for unpacked installation"
         else extension);
       default = {};
