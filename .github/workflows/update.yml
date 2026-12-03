@@ -5,7 +5,6 @@ on:
     inputs:
       version:
         description: Helium version to update to. Defaults to the latest upstream release.
-        required: false
         type: string
   schedule:
     - cron: "17 * * * *"
@@ -13,9 +12,7 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: update
-  cancel-in-progress: false
+concurrency: update
 
 jobs:
   prepare:
@@ -23,63 +20,48 @@ jobs:
     outputs:
       update_needed: ${{ steps.update.outputs.changed }}
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@v6
         with:
           ref: ${{ github.sha }}
 
-      - name: Check for update
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          INPUT_VERSION: ${{ github.event.inputs.version || '' }}
-        run: |
-          set -euo pipefail
-
-          current=$(perl -ne 'print "$1\n" if /version = "([^"]+)";/' flake.nix)
-          latest=${INPUT_VERSION:-$(gh api repos/imputnet/helium-linux/releases/latest --jq '.tag_name')}
-          [ -n "$current" ] && [ -n "$latest" ] || { echo "Could not resolve version" >&2; exit 1; }
-
-          {
-            echo "latest=$latest"
-            [ "$current" = "$latest" ] || echo "release_changed=true"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Install Nix
+      - &install-nix
+        name: Install Nix
         uses: DeterminateSystems/nix-installer-action@v22
         with:
           determinate: false
 
-      - name: Update release
-        if: steps.check.outputs.release_changed == 'true'
-        env:
-          VERSION: ${{ steps.check.outputs.latest }}
-        run: |
-          set -euo pipefail
-
-          for system in x86_64-linux aarch64-linux; do
-            case "$system" in
-              x86_64-linux) arch=x86_64 ;;
-              aarch64-linux) arch=arm64 ;;
-            esac
-            url="https://github.com/imputnet/helium-linux/releases/download/$VERSION/helium-$VERSION-${arch}_linux.tar.xz"
-            hash=$(nix store prefetch-file --hash-type sha256 --json "$url" | jq -r '.hash // empty')
-            [ -n "$hash" ] || { echo "Failed to prefetch $url" >&2; exit 1; }
-
-            SYSTEM="$system" HASH="$hash" perl -0pi -e '
-              s/($ENV{SYSTEM} = ")sha256-[^"]+";/$1$ENV{HASH}";/;
-            ' flake.nix
-          done
-          perl -0pi -e 's/version = "[^"]+";/version = "$ENV{VERSION}";/' flake.nix
-
-      - name: Update inputs
+      - name: Update release and inputs
         id: update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
+          current=$(jq -er .version release.json)
+          if [[ "$INPUT_VERSION" != "$current" ]]; then
+            endpoint=${INPUT_VERSION:+tags/$INPUT_VERSION}
+            release=$(gh api "repos/imputnet/helium-linux/releases/${endpoint:-latest}")
+            version=$(jq -er .tag_name <<< "$release")
+            if [[ "$version" != "$current" ]]; then
+              for arch in x86_64 arm64; do
+                name="helium-$version-${arch}_linux.tar.xz"
+                asset=$(jq -ce --arg name "$name" '.assets[] | select(.name == $name)' <<< "$release")
+                digest=$(jq -r '.digest // ""' <<< "$asset")
+                if [[ "$digest" == sha256:* ]]; then
+                  hash=$(nix hash convert --hash-algo sha256 --to sri "${digest#sha256:}")
+                else
+                  url=$(jq -er .browser_download_url <<< "$asset")
+                  hash=$(nix store prefetch-file --json "$url" | jq -er .hash)
+                fi
+                jq -n --arg key "$arch" --arg value "$hash" '{$key, $value}'
+              done | jq -s --arg version "$version" '{$version, hashes: from_entries}' > release.json.tmp
+              mv release.json.tmp release.json
+            fi
+          fi
           nix flake update --accept-flake-config
-          if git diff --quiet -- flake.nix flake.lock; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
+          if ! git diff --quiet -- release.json flake.lock; then
             nix flake check --no-build --all-systems --no-update-lock-file --accept-flake-config
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
@@ -90,7 +72,7 @@ jobs:
         with:
           name: helium-update
           path: |
-            flake.nix
+            release.json
             flake.lock
           if-no-files-found: error
           retention-days: 1
@@ -103,20 +85,15 @@ jobs:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
+      - *checkout
 
-      - name: Download candidate
+      - &download-candidate
+        name: Download candidate
         uses: actions/download-artifact@v8
         with:
           name: helium-update
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v22
-        with:
-          determinate: false
+      - *install-nix
 
       - name: Build configured Helium
         run: |
@@ -139,15 +116,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-        with:
-          ref: ${{ github.sha }}
+      - *checkout
 
-      - name: Download candidate
-        uses: actions/download-artifact@v8
-        with:
-          name: helium-update
+      - *download-candidate
 
       - name: Commit update
         env:
@@ -157,6 +128,6 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add flake.nix flake.lock
+          git add release.json flake.lock
           git commit -m "updated helium and nix inputs"
           git push origin "HEAD:$UPDATE_BRANCH"

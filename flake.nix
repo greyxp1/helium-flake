@@ -6,11 +6,7 @@
 
   outputs = inputs: let
     architectures = {x86_64-linux = "x86_64"; aarch64-linux = "arm64";};
-    version = "0.22.6.1";
-    hashes = {
-      x86_64 = "sha256-WkguPIMjiaQCO3Z9mNZxF3mqVpX7OWAUiGSocgXMM7Y=";
-      arm64 = "sha256-oEaehwNGhTeTXGxs/RZ8FBNHrytXp8xbxt3G+9oWzgk=";
-    };
+    inherit (builtins.fromJSON (builtins.readFile ./release.json)) version hashes;
   in
     inputs.flake-parts.lib.mkFlake {inherit inputs;} {
       systems = builtins.attrNames architectures;
