@@ -5,53 +5,33 @@
   };
 
   outputs = inputs: let
-    mkHelium = pkgs: let
-      version = "0.22.6.1";
-      system = pkgs.stdenv.hostPlatform.system;
-      arch =
-        {
-          x86_64-linux = "x86_64";
-          aarch64-linux = "arm64";
-        }.${
-          system
-        };
-      hashes = {
-        x86_64-linux = "sha256-WkguPIMjiaQCO3Z9mNZxF3mqVpX7OWAUiGSocgXMM7Y=";
-        aarch64-linux = "sha256-oEaehwNGhTeTXGxs/RZ8FBNHrytXp8xbxt3G+9oWzgk=";
-      };
-    in
-      pkgs.callPackage ./modules/package.nix {
-        widevineCdm = pkgs.widevine-cdm;
-        inherit version;
-        src = pkgs.fetchurl {
-          url = "https://github.com/imputnet/helium-linux/releases/download/${version}/helium-${version}-${arch}_linux.tar.xz";
-          hash = hashes.${system};
-        };
-      };
+    architectures = {x86_64-linux = "x86_64"; aarch64-linux = "arm64";};
+    version = "0.22.6.1";
+    hashes = {
+      x86_64 = "sha256-WkguPIMjiaQCO3Z9mNZxF3mqVpX7OWAUiGSocgXMM7Y=";
+      arm64 = "sha256-oEaehwNGhTeTXGxs/RZ8FBNHrytXp8xbxt3G+9oWzgk=";
+    };
   in
     inputs.flake-parts.lib.mkFlake {inherit inputs;} {
-      systems = ["x86_64-linux" "aarch64-linux"];
+      systems = builtins.attrNames architectures;
       flake.homeModules.helium = import ./modules/home-manager.nix {inherit (inputs) self;};
       flake.nixosModules.helium = import ./modules/nixos.nix {inherit (inputs) self;};
-      perSystem = {
-        pkgs,
-        system,
-        ...
-      }: let
-        helium = mkHelium pkgs;
-      in {
-        _module.args.pkgs = import inputs.nixpkgs {
-          inherit system;
-          config.allowUnfree = true;
+      perSystem = {system, ...}: let
+        pkgs = import inputs.nixpkgs {inherit system; config.allowUnfree = true;};
+        arch = architectures.${system};
+        helium = pkgs.callPackage ./modules/package.nix {
+          inherit version;
+          widevineCdm = pkgs.widevine-cdm;
+          src = pkgs.fetchurl {
+            url = "https://github.com/imputnet/helium-linux/releases/download/${version}/helium-${version}-${arch}_linux.tar.xz";
+            hash = hashes.${arch};
+          };
         };
-
-        packages.default = helium;
-        packages.helium = helium;
-        apps.default.type = "app";
-        apps.default.program = "${helium}/bin/helium";
-        apps.helium.type = "app";
-        apps.helium.program = "${helium}/bin/helium";
-        devShells.default = pkgs.mkShell {packages = [helium pkgs.nix-update];};
+        app = {type = "app"; program = "${helium}/bin/helium";};
+      in {
+        packages = {inherit helium; default = helium;};
+        apps = {helium = app; default = app;};
+        devShells.default = pkgs.mkShell {packages = [helium];};
       };
     };
 }

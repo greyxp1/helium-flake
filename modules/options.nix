@@ -6,6 +6,7 @@
 }: let
   cfg = config.programs.helium;
   jsonFormat = pkgs.formats.json {};
+  option = type: default: description: lib.mkOption {inherit type default description;};
   extensions = lib.attrValues cfg.extensions;
   installedExtensions = lib.filter (extension: extension.install && extension.path == null) extensions;
   pinnedExtensions = lib.filter (extension: extension.pin) extensions;
@@ -20,12 +21,14 @@
         })
         pinnedExtensions);
     };
-  defaultPolicies = {
+  defaults = lib.mapAttrsRecursive (_: lib.mkDefault);
+in {
+  config.programs.helium.extraPolicies = defaults {
     RestoreOnStartup = 1;
     HighEfficiencyModeEnabled = true;
     MemorySaverModeSavings = 2;
   };
-  defaultPreferences = {
+  config.programs.helium.preferences = defaults {
     ntp.shortcust_visible = false;
     auto_pin_new_tab_groups = false;
     bookmark_bar.show_tab_groups = false;
@@ -40,7 +43,7 @@
       };
     };
   };
-in {
+
   options.programs.helium = {
     enable = lib.mkEnableOption "Helium browser";
     package = lib.mkOption {
@@ -49,34 +52,19 @@ in {
       defaultText = lib.literalExpression "inputs.helium.packages.\${pkgs.stdenv.hostPlatform.system}.default";
       description = "Helium package to use.";
     };
-    flags = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [];
-      description = "Extra command-line flags passed to Helium.";
-    };
+    flags = option (lib.types.listOf lib.types.str) []
+      "Extra command-line flags passed to Helium.";
     extensions = lib.mkOption {
       type = lib.types.attrsOf (lib.types.submodule {
         options = {
-          id = lib.mkOption {
-            type = lib.types.nullOr lib.types.str;
-            default = null;
-            description = "Extension ID, optionally followed by a semicolon and update URL.";
-          };
-          path = lib.mkOption {
-            type = lib.types.nullOr lib.types.path;
-            default = null;
-            description = "Unpacked extension directory copied to writable user data and loaded at startup.";
-          };
-          install = lib.mkOption {
-            type = lib.types.bool;
-            default = true;
-            description = "Install the extension. Disable for extensions already built into Helium.";
-          };
-          pin = lib.mkOption {
-            type = lib.types.bool;
-            default = false;
-            description = "Force-pin the extension to the toolbar.";
-          };
+          id = option (lib.types.nullOr lib.types.str) null
+            "Extension ID, optionally followed by a semicolon and update URL.";
+          path = option (lib.types.nullOr lib.types.path) null
+            "Unpacked extension directory copied to writable user data and loaded at startup.";
+          install = option lib.types.bool true
+            "Install the extension. Disable for extensions already built into Helium.";
+          pin = option lib.types.bool false
+            "Force-pin the extension to the toolbar.";
         };
       });
       apply = lib.mapAttrs (name: extension:
@@ -86,21 +74,12 @@ in {
       default = {};
       description = "Store, unpacked, and built-in extensions.";
     };
-    extraPolicies = lib.mkOption {
-      type = lib.types.attrsOf jsonFormat.type;
-      default = {};
-      description = "System-wide Chromium policies installed by the NixOS module.";
-    };
-    defaultBrowser = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = "Register Helium as the default browser.";
-    };
-    preferences = lib.mkOption {
-      type = lib.types.attrsOf jsonFormat.type;
-      default = {};
-      description = "Preferences merged into the user's Default profile before a cold start.";
-    };
+    extraPolicies = option (lib.types.attrsOf jsonFormat.type) {}
+      "System-wide Chromium policies installed by the NixOS module.";
+    defaultBrowser = option lib.types.bool false
+      "Register Helium as the default browser.";
+    preferences = option (lib.types.attrsOf jsonFormat.type) {}
+      "Preferences merged into the user's Default profile before a cold start.";
     finalPolicyJson = lib.mkOption {
       type = lib.types.str;
       internal = true;
@@ -113,10 +92,5 @@ in {
       description = "Helium with the configured flags, preferences and unpacked extensions.";
       default = pkgs.callPackage ./configured-package.nix {inherit cfg;};
     };
-  };
-
-  config.programs.helium = {
-    extraPolicies = lib.mapAttrsRecursive (_: lib.mkDefault) defaultPolicies;
-    preferences = lib.mapAttrsRecursive (_: lib.mkDefault) defaultPreferences;
   };
 }
