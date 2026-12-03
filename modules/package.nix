@@ -2,6 +2,7 @@
   stdenv,
   lib,
   makeWrapper,
+  coreutils,
   autoPatchelfHook,
   copyDesktopItems,
   makeDesktopItem,
@@ -139,20 +140,11 @@ in
           runHook preInstall
           mkdir -p $out/bin $out/opt/helium
           cp -r * $out/opt/helium
-          cp -a ${widevineCdm}/share/google/chrome/WidevineCdm $out/opt/helium/
-          cat > $out/opt/helium/setup-widevine << 'WEOF'
-      #!@shell@
-      set -euo pipefail
-      p="''${XDG_CONFIG_HOME:-$HOME/.config}/net.imput.helium/WidevineCdm"
-      mkdir -p "$p"
-      printf '{"Path":"%s"}' '@store@/opt/helium/WidevineCdm' > "$p/latest-component-updated-widevine-cdm"
-      WEOF
-          substituteInPlace $out/opt/helium/setup-widevine \
-            --replace-fail '@shell@' '${stdenv.shell}' \
-            --replace-fail '@store@' "$out"
-          chmod +x $out/opt/helium/setup-widevine
+          ln -s ${widevineCdm}/share/google/chrome/WidevineCdm $out/opt/helium/
+          substituteInPlace $out/opt/helium/helium-wrapper \
+            --replace-fail 'CHROME_VERSION_EXTRA="custom"' 'CHROME_VERSION_EXTRA="Nix"'
           makeWrapper $out/opt/helium/helium-wrapper $out/bin/helium \
-            --set CHROME_VERSION_EXTRA "Nix" \
+            --suffix PATH : "${lib.makeBinPath [coreutils]}" \
             --set FONTCONFIG_FILE "${fontconfig.out}/etc/fonts/fonts.conf" \
             --prefix GSETTINGS_SCHEMAS_DIR : "${glib.getSchemaPath gtk3}" \
             --prefix LD_LIBRARY_PATH : "${lib.makeLibraryPath [gtk3 gdk-pixbuf libGL libvdpau libva pipewire alsa-lib libpulseaudio]}" \
@@ -166,7 +158,17 @@ in
           "--enable-features=StorageAccessAPI,NativeNotifications,SystemNotifications,WaylandWindowDecorations"
         ]
         ++ flags))} \
-            --run $out/opt/helium/setup-widevine
+            --run ${lib.escapeShellArg ''
+        p="''${XDG_CONFIG_HOME:-$HOME/.config}/net.imput.helium/WidevineCdm"
+        marker="$p/latest-component-updated-widevine-cdm"
+        component='{"Path":"${placeholder "out"}/opt/helium/WidevineCdm"}'
+        if [[ ! -f "$marker" || $(<"$marker") != "$component" ]]; then
+          mkdir -p "$p"
+          temporary=$(mktemp "$p/.widevine.XXXXXX")
+          printf '%s' "$component" > "$temporary"
+          mv -fT "$temporary" "$marker"
+        fi
+      ''}
 
           mkdir -p $out/share/icons/hicolor/256x256/apps
           cp product_logo_256.png $out/share/icons/hicolor/256x256/apps/helium.png

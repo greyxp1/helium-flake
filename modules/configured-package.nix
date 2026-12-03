@@ -7,6 +7,7 @@
   writeShellApplication,
   jq,
   coreutils,
+  util-linuxMinimal,
 }: let
   unpackedExtensions = lib.filterAttrs (_: extension: extension.install && extension.path != null) cfg.extensions;
   extensionDirectory = name: builtins.hashString "sha256" name;
@@ -25,25 +26,34 @@
         prefs_file="$prefs_dir/Preferences"
         temporary=$(mktemp "$prefs_dir/.Preferences.XXXXXX")
         trap 'rm -f "$temporary"' EXIT
-        if [ -f "$prefs_file" ]; then
-          jq -s '.[0] * .[1]' "$prefs_file" ${preferences} > "$temporary"
+        if [ -s "$prefs_file" ]; then
+          jq -s '.[0] as $old | ($old * .[1]) | select(. != $old)' "$prefs_file" ${preferences} > "$temporary"
         else
           cp ${preferences} "$temporary"
         fi
-        mv "$temporary" "$prefs_file"
+        if [ -s "$temporary" ]; then
+          mv "$temporary" "$prefs_file"
+        else
+          rm -f "$temporary"
+        fi
       ''}
       ${lib.optionalString (unpackedExtensions != {}) ''
         extension_root="''${XDG_DATA_HOME:-$HOME/.local/share}/helium/extensions"
+        mkdir -p "$extension_root"
+        exec 8<"$extension_root"
+        ${lib.getExe' util-linuxMinimal "flock"} 8
         ${lib.concatMapAttrsStringSep "\n" (name: extension: let
-            path = extension.path;
+            path = "${extension.path}";
           in ''
             extension_dir="$extension_root/${extensionDirectory name}"
-            if [ "$(cat "$extension_dir/.nix-source" 2>/dev/null)" != ${lib.escapeShellArg (toString path)} ]; then
+            if [ "$(cat "$extension_dir/.nix-source" 2>/dev/null)" != ${lib.escapeShellArg path} ]; then
+              temporary=$(mktemp -d "$extension_root/.extension.XXXXXX")
+              trap 'rm -rf "$temporary"' EXIT
+              cp -r ${lib.escapeShellArg "${path}/."} "$temporary/"
+              chmod -R u+w "$temporary"
+              printf '%s' ${lib.escapeShellArg path} > "$temporary/.nix-source"
               rm -rf "$extension_dir"
-              mkdir -p "$extension_dir"
-              cp -r ${lib.escapeShellArg "${path}/."} "$extension_dir/"
-              chmod -R u+w "$extension_dir"
-              printf '%s' ${lib.escapeShellArg (toString path)} > "$extension_dir/.nix-source"
+              mv -T "$temporary" "$extension_dir"
             fi
           '')
           unpackedExtensions}
