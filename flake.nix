@@ -6,7 +6,7 @@
 
   outputs = inputs: let
     mkHelium = pkgs: let
-      version = "0.22.5.1";
+      version = "0.22.6.1";
       system = pkgs.stdenv.hostPlatform.system;
       arch =
         {
@@ -16,8 +16,8 @@
           system
         };
       hashes = {
-        x86_64-linux = "sha256-LVuh4DxNoGHemt8rcUuWerVbewF7N82TCA/bl8ADiIY=";
-        aarch64-linux = "sha256-bNfoVY3piOeFFTgjldmQBmtlG9MuyZcE/U/pQTtS6MM=";
+        x86_64-linux = "sha256-WkguPIMjiaQCO3Z9mNZxF3mqVpX7OWAUiGSocgXMM7Y=";
+        aarch64-linux = "sha256-oEaehwNGhTeTXGxs/RZ8FBNHrytXp8xbxt3G+9oWzgk=";
       };
     in
       pkgs.callPackage ./modules/package.nix {
