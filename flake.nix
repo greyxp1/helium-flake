@@ -13,11 +13,10 @@
       flake.homeModules.helium = import ./modules/home-manager.nix {inherit (inputs) self;};
       flake.nixosModules.helium = import ./modules/nixos.nix {inherit (inputs) self;};
       perSystem = {system, ...}: let
-        pkgs = import inputs.nixpkgs {inherit system; config.allowUnfree = true;};
+        pkgs = inputs.nixpkgs.legacyPackages.${system};
         arch = architectures.${system};
         helium = pkgs.callPackage ./modules/package.nix {
           inherit version;
-          widevineCdm = pkgs.widevine-cdm;
           src = pkgs.fetchurl {
             url = "https://github.com/imputnet/helium-linux/releases/download/${version}/helium-${version}-${arch}_linux.tar.xz";
             hash = hashes.${arch};

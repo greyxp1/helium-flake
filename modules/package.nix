@@ -51,7 +51,6 @@
   ffmpeg,
   libkrb5,
   snappy,
-  widevineCdm,
   version,
   src,
   flags ? [],
@@ -124,7 +123,6 @@ in
       ffmpeg
       libkrb5
       snappy
-      widevineCdm
     ];
 
     autoPatchelfIgnoreMissingDeps = [
@@ -140,7 +138,6 @@ in
           runHook preInstall
           mkdir -p $out/bin $out/opt/helium
           cp -r * $out/opt/helium
-          ln -s ${widevineCdm}/share/google/chrome/WidevineCdm $out/opt/helium/
           substituteInPlace $out/opt/helium/helium-wrapper \
             --replace-fail 'CHROME_VERSION_EXTRA="custom"' 'CHROME_VERSION_EXTRA="Nix"'
           makeWrapper $out/opt/helium/helium-wrapper $out/bin/helium \
@@ -151,24 +148,12 @@ in
             --add-flags "--ozone-platform-hint=auto" \
             ${lib.concatStringsSep " \\\n      " (map mkFlag ([
           "--no-first-run"
-          "--disable-component-update"
           "--password-store=basic"
           "--check-for-update-interval=0"
           "--simulate-outdated-no-au=Tue, 31 Dec 2099 23:59:59 GMT"
           "--enable-features=StorageAccessAPI,NativeNotifications,SystemNotifications,WaylandWindowDecorations"
         ]
-        ++ flags))} \
-            --run ${lib.escapeShellArg ''
-        p="''${XDG_CONFIG_HOME:-$HOME/.config}/net.imput.helium/WidevineCdm"
-        marker="$p/latest-component-updated-widevine-cdm"
-        component='{"Path":"${placeholder "out"}/opt/helium/WidevineCdm"}'
-        if [[ ! -f "$marker" || $(<"$marker") != "$component" ]]; then
-          mkdir -p "$p"
-          temporary=$(mktemp "$p/.widevine.XXXXXX")
-          printf '%s' "$component" > "$temporary"
-          mv -fT "$temporary" "$marker"
-        fi
-      ''}
+        ++ flags))}
 
           mkdir -p $out/share/icons/hicolor/256x256/apps
           cp product_logo_256.png $out/share/icons/hicolor/256x256/apps/helium.png
